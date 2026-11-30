@@ -3,19 +3,6 @@ let SYNC_TIMER = null;
 let SYNC_LISTENERS = false;
 const SHAMSI_FMT = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'long' });
 
-const DIRTY = 'barname-dirty';
-const GH_TOKEN_KEY = 'barname-gh-token';
-const GH = (() => {
-  const host = location.hostname;
-  const parts = location.pathname.split('/').filter(Boolean);
-  return {
-    owner: host.endsWith('.github.io') ? host.split('.')[0] : '',
-    repo: parts[0] || '',
-    branch: 'main',
-    path: 'data.json'
-  };
-})();
-
 const coreModule = () => ({
   tab: 'dashboard',
   navs: DATA.NAVS,
@@ -50,16 +37,6 @@ const coreModule = () => ({
   notifEnabled: false,
   aboutOpen: false,
   newTagName: '',
-  syncCode: 'data.json',
-  syncStatus: 'off',
-  _lastText: '',
-  _lastSnap: '',
-  _expect: '',
-  _expectUntil: 0,
-  _pushT: null,
-  ghToken: localStorage.getItem(GH_TOKEN_KEY) || '',
-  ghInput: '',
-  ghStatus: '',
   _reminded: null,
 
   async init() {
@@ -89,7 +66,6 @@ const coreModule = () => ({
       e.preventDefault();
       this._deferredPrompt = e;
     });
-    this.startSync();
   },
 
   normalize() {
@@ -117,36 +93,12 @@ const coreModule = () => ({
     this.normalize();
   },
 
-  async loadFromServer() {
-    this.ask('داده از سرور بارگذاری شود؟ تغییرات محلی شما پاک خواهد شد.', async () => {
-      try {
-        const res = await fetch('./data.json?t=' + Date.now(), { cache: 'no-store' });
-        if (!res.ok) throw new Error('not found');
-        this.applyState(await res.json());
-        this.persist();
-        this.applyTheme();
-        this.drawChart();
-        this.notify('داده از سرور بارگذاری شد', 'success');
-      } catch (e) {
-        this.notify('فایل data.json روی سرور پیدا نشد', 'error');
-      }
-    });
-  },
-
   persist() {
     try {
       localStorage.setItem(DATA.KEY, JSON.stringify(this.snapshot()));
     } catch (e) {
       this.notify('فضای ذخیره‌سازی پر است؛ پیوست‌ها را کم کنید', 'error');
     }
-    this.markDirty();
-  },
-
-  markDirty() {
-    if (!this.ghToken) return;
-    localStorage.setItem(DIRTY, '1');
-    clearTimeout(this._pushT);
-    this._pushT = setTimeout(() => this.commitData(), 3000);
   },
 
   snapshot() {
@@ -156,106 +108,6 @@ const coreModule = () => ({
       semester: this.semester, semesters: this.semesters, customTags: this.customTags,
       timerFocus: this.timer.focusMin, timerBreak: this.timer.breakMin
     };
-  },
-
-  startSync() {
-    if (localStorage.getItem(DIRTY) && this.ghToken) this.commitData();
-    else this.loadData(true);
-    if (SYNC_TIMER) return;
-    SYNC_TIMER = setInterval(() => this.loadData(false), 20000);
-    addEventListener('focus', () => this.loadData(false));
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.loadData(false); });
-  },
-
-  async loadData(force) {
-    if (!force && localStorage.getItem(DIRTY)) return;
-    try {
-      const res = await fetch('./data.json?t=' + Date.now(), { cache: 'no-store' });
-      if (!res.ok) throw new Error(String(res.status));
-      const text = await res.text();
-      if (this._expect) {
-        if (text === this._expect) this._expect = '';
-        else if (Date.now() < this._expectUntil) return;
-      }
-      if (!force && text === this._lastText) return;
-      const data = JSON.parse(text);
-      this._lastText = text;
-      this.applyState(data);
-      this._lastSnap = JSON.stringify(this.snapshot());
-      this.applyTheme();
-      this.drawChart();
-      this.syncStatus = 'ok';
-      if (!force) this.notify('داده‌ها از data.json به‌روز شد', 'info');
-    } catch (e) {
-      this.syncStatus = 'error';
-    }
-  },
-
-  async ghPut(content) {
-    const base = `https://api.github.com/repos/${GH.owner}/${GH.repo}/contents/${GH.path}`;
-    const headers = { Authorization: 'Bearer ' + this.ghToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
-    const bytes = new TextEncoder().encode(content);
-    let bin = '';
-    bytes.forEach(b => { bin += String.fromCharCode(b); });
-    const b64 = btoa(bin);
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const g = await fetch(base + '?ref=' + GH.branch, { headers, cache: 'no-store' });
-      if (!g.ok) throw new Error('خطا ' + g.status);
-      const { sha } = await g.json();
-      const p = await fetch(base, {
-        method: 'PUT',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: 'update schedule', content: b64, sha, branch: GH.branch })
-      });
-      if (p.ok) return;
-      if (p.status !== 409 && p.status !== 422) throw new Error('خطا ' + p.status);
-    }
-    throw new Error('تداخل در ذخیره');
-  },
-
-  async commitData() {
-    if (!this.ghToken || !GH.owner || !GH.repo) return;
-    const snap = this.snapshot();
-    const cur = JSON.stringify(snap);
-    if (cur === this._lastSnap) { localStorage.removeItem(DIRTY); return; }
-    this.ghStatus = 'saving';
-    const body = JSON.stringify({ version: DATA.VERSION, exportedAt: new Date().toISOString(), ...snap }, null, 2) + '\n';
-    try {
-      await this.ghPut(body);
-      this._lastSnap = cur;
-      this._expect = body;
-      this._expectUntil = Date.now() + 120000;
-      if (JSON.stringify(this.snapshot()) === cur) localStorage.removeItem(DIRTY);
-      this.ghStatus = 'saved';
-    } catch (e) {
-      this.ghStatus = 'error:' + e.message;
-      clearTimeout(this._pushT);
-      this._pushT = setTimeout(() => this.commitData(), 30000);
-    }
-  },
-
-  saveGhToken() {
-    const t = (this.ghInput || '').trim();
-    if (!t) return this.notify('توکن را وارد کنید', 'error');
-    localStorage.setItem(GH_TOKEN_KEY, t);
-    this.ghToken = t;
-    this.ghInput = '';
-    this.notify('ذخیره‌ی خودکار فعال شد', 'success');
-  },
-  clearGhToken() {
-    this.ask('توکن حذف شود؟ دیگر تغییرات در data.json ثبت نمی‌شود.', () => {
-      localStorage.removeItem(GH_TOKEN_KEY);
-      localStorage.removeItem(DIRTY);
-      this.ghToken = '';
-      this.notify('توکن حذف شد', 'info');
-    });
-  },
-
-  get syncLabel() {
-    if (this.ghStatus === 'saving') return 'در حال ذخیره در data.json…';
-    if (this.ghStatus === 'saved') return 'آخرین تغییر در data.json ذخیره شد';
-    if (this.ghStatus.startsWith('error')) return 'ذخیره نشد: ' + this.ghStatus.slice(6) + ' (دوباره تلاش می‌شود)';
-    return { ok: 'داده از data.json بارگذاری شد', error: 'فایل data.json خوانده نشد' }[this.syncStatus] || '';
   },
 
   route() {

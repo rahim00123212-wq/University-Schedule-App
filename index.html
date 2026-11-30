@@ -41,7 +41,7 @@
         <h1 class="grad-text text-3xl sm:text-4xl font-extrabold" x-text="title"></h1>
         <p class="text-sm muted mt-1.5 mb-6"><span x-text="todayName"></span>، <span x-text="shamsi"></span>
           <span class="chip mr-2" x-text="semester"></span>
-          <span class="chip mr-2" x-show="syncCode" x-text="syncLabel"></span>
+         
         </p>
       </header>
 
@@ -467,42 +467,16 @@
         </div>
       </div>
 
-      <div class="glass rounded-3xl p-5 rise mt-4" style="--d:6">
-        <h2 class="font-bold mb-2">ذخیره‌ی خودکار در data.json</h2>
-        <template x-if="!ghToken">
-          <div>
-            <p class="text-sm opacity-70 mb-3 leading-relaxed">توکن GitHub را وارد کنید تا هر تغییر در data.json مخزن ثبت شود. توکن فقط در همین مرورگر ذخیره می‌شود.</p>
-            <div class="flex flex-wrap gap-2">
-              <input class="field" style="flex:1;min-width:180px" dir="ltr" type="password" autocomplete="off" placeholder="github_pat_..." x-model="ghInput" @keydown.enter="saveGhToken()">
-              <button class="btn b-a" @click="saveGhToken()">ذخیره توکن</button>
-            </div>
-          </div>
-        </template>
-        <template x-if="ghToken">
-          <div>
-            <p class="text-sm opacity-70 mb-3 leading-relaxed">ذخیره‌ی خودکار فعال است. <span x-text="syncLabel"></span></p>
-            <div class="flex flex-wrap gap-2">
-              <button class="btn b-s" @click="loadData(true)">بارگذاری از data.json</button>
-              <button class="btn b-d" @click="clearGhToken()">حذف توکن</button>
-            </div>
-          </div>
-        </template>
-      </div>
       <div class="glass rounded-3xl p-5 rise mt-4" style="--d:7">
         <h2 class="font-bold mb-3">داده و پشتیبان</h2>
         <p class="text-sm opacity-70 mb-3 leading-relaxed">
-          تغییرات شما خودکار در همین دستگاه ذخیره می‌شود و با رفرش پاک نمی‌شود.
-          <br><br>
-          <strong>برای اشتراک‌گذاری با همه:</strong>
-          ۱) تغییرات را انجام دهید → ۲) «دانلود data.json» → ۳) فایل را روی هاست (کنار index.html) آپلود کنید.
-          دیگران با زدن «بارگذاری از سرور» داده جدید را می‌گیرند.
-        </p>
+          تغییرات شما خودکار در همین مرورگر (localStorage) ذخیره می‌شود و با رفرش پاک نمی‌شود. برای انتقال به دستگاه دیگر از «دانلود data.json» و «بازیابی از فایل» استفاده کنید.
+          </p>
         <div class="flex flex-wrap gap-2">
           <button class="btn b-s" @click="exportCSV()">خروجی CSV</button>
           <button class="btn b-p" @click="exportJSON()">دانلود data.json</button>
           <label class="btn b-s cursor-pointer">بازیابی از فایل<input type="file" accept=".json" class="hidden"
               @change="importJSON($event)"></label>
-          <button class="btn b-s" @click="loadFromServer()">بارگذاری از سرور</button>
           <button class="btn b-d" @click="reset()">بازنشانی</button>
         </div>
       </div>
