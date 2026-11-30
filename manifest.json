@@ -1,0 +1,31 @@
+{
+  "name": "Classly",
+  "short_name": "Classly",
+  "description": "مدیریت کلاس‌ها، تکالیف و تقویم دانشجویی",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f0e7",
+  "theme_color": "#a77b55",
+  "orientation": "portrait",
+  "lang": "fa",
+  "dir": "rtl",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "id": "classly",
+  "categories": [
+    "education",
+    "productivity"
+  ]
+}

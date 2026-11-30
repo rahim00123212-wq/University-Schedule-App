@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#a77b55">
+  <meta name="description" content="برنامه هفتگی دانشگاه — مدیریت کلاس‌ها و تکالیف">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <title>برنامه هفتگی دانشگاه</title>
+
+  <link rel="stylesheet" href="libs/jalalidatepicker.min.css">
+  <link rel="stylesheet" href="css/tailwind.css">
+  <link rel="stylesheet" href="css/style.css">
+
+  <script defer src="libs/jalalidatepicker.min.js"></script>
+  <script defer src="libs/sortable.min.js"></script>
+  <script defer src="libs/iro.min.js"></script>
+  <script defer src="libs/chart.umd.js"></script>
+  <script defer src="js/data.js"></script>
+  <script defer src="js/components.js"></script>
+  <script defer src="js/schedule.js"></script>
+  <script defer src="js/tasks.js"></script>
+  <script defer src="js/app.js"></script>
+  <script defer src="libs/alpine.min.js"></script>
+</head>
+
+<body x-data="app" x-cloak>
+  <div class="blob w-[420px] h-[420px] -top-24 -right-24"></div>
+  <div class="blob w-[360px] h-[360px] top-1/2 -left-32"></div>
+  <div class="blob w-[300px] h-[300px] -bottom-20 right-1/3"></div>
+
+  <main class="max-w-[1300px] mx-auto px-4 sm:px-6 pt-7 pb-44">
+
+    <section x-show="tab==='dashboard'" x-transition.opacity>
+      <header class="rise">
+        <h1 class="grad-text text-3xl sm:text-4xl font-extrabold" x-text="title"></h1>
+        <p class="text-sm muted mt-1.5 mb-6"><span x-text="todayName"></span>، <span x-text="shamsi"></span>
+          <span class="chip mr-2" x-text="semester"></span>
+          <span class="chip mr-2" x-show="syncCode" x-text="syncLabel"></span>
+        </p>
+      </header>
+
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="glass glow rounded-3xl p-5 rise" style="--d:1">
+          <div class="text-xs muted">کلاس‌های هفته</div>
+          <div class="text-4xl font-extrabold mt-2" x-count="courses.length"></div>
+        </div>
+        <div class="glass glow rounded-3xl p-5 rise" style="--d:2">
+          <div class="text-xs muted">ساعت کلاس در هفته</div>
+          <div class="text-4xl font-extrabold mt-2" x-count="Math.round(totalMinutes/60)"></div>
+        </div>
+        <div class="glass glow rounded-3xl p-5 rise" style="--d:3">
+          <div class="text-xs muted">تکلیف باز</div>
+          <div class="text-4xl font-extrabold mt-2" x-count="openTasks.length"></div>
+        </div>
+        <div class="glass glow rounded-3xl p-5 rise" style="--d:4">
+          <div class="text-xs muted">تداخل زمانی</div>
+          <div class="text-4xl font-extrabold mt-2" :style="conflicts&&'color:#e0584b'" x-count="conflicts"></div>
+        </div>
+      </div>
+
+      <div class="grid lg:grid-cols-5 gap-3 mt-3">
+        <div class="glass rounded-3xl p-5 lg:col-span-2 rise" style="--d:5">
+          <h2 class="font-bold mb-3">کلاس‌های امروز</h2>
+          <template x-for="c in byDay(todayName)" :key="c.id">
+            <div class="flex items-center gap-3 py-2.5 border-b bdr">
+              <span class="w-1.5 h-9 rounded-full" :style="{background:c.color}"></span>
+              <div class="flex-1 text-sm">
+                <div class="font-semibold" x-text="c.name"></div>
+                <div class="text-xs muted" x-text="c.start+' تا '+c.end"></div>
+              </div>
+              <span class="chip" x-show="state(c)" x-text="state(c)"></span>
+            </div>
+          </template>
+          <div class="text-center py-10" x-show="!byDay(todayName).length">
+            <div class="text-4xl mb-2">🎉</div>
+            <p class="text-sm muted">امروز کلاسی نداری</p>
+            <button class="btn b-a mt-3 !text-xs" @click="go('schedule'); openCourse(todayName)">افزودن کلاس
+              امروز</button>
+          </div>
+        </div>
+        <div class="glass rounded-3xl p-5 lg:col-span-3 rise" style="--d:6">
+          <h2 class="font-bold mb-3">ساعت کلاس هر روز</h2>
+          <div class="h-56"><canvas x-ref="cv"></canvas></div>
+        </div>
+      </div>
+
+      <div class="grid lg:grid-cols-2 gap-3 mt-3">
+        <div class="glass rounded-3xl p-5 rise" style="--d:7">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="font-bold">تکالیف نزدیک</h2><span class="text-xs muted"
+              x-text="fa(progress)+'٪ انجام شده'"></span>
+          </div>
+          <div class="h-2 rounded-full overflow-hidden mb-3"
+            style="background:color-mix(in srgb,var(--accent) 14%,transparent)">
+            <div class="h-full rounded-full transition-all duration-700" style="background:var(--grad)"
+              :style="{width:progress+'%'}"></div>
+          </div>
+          <template x-for="t in openTasks.slice().sort((a,b)=>(a.due||'9').localeCompare(b.due||'9')).slice(0,4)"
+            :key="t.id">
+            <div class="flex justify-between text-sm py-2 border-b bdr"><span x-text="t.title"></span><span
+                class="text-xs" :class="overdue(t)?'text-red-500':'muted'" x-text="left(t)"></span></div>
+          </template>
+          <div class="text-center py-8" x-show="!openTasks.length">
+            <div class="text-3xl mb-2">✨</div>
+            <p class="text-sm muted">همه‌چیز انجام شده</p>
+          </div>
+        </div>
+
+        <div class="glass rounded-3xl p-5 rise" style="--d:8">
+          <h2 class="font-bold mb-4">تایمر مطالعه</h2>
+          <div class="flex flex-col items-center">
+            <div class="relative w-36 h-36 mb-4">
+              <svg class="w-full h-full -rotate-90" viewBox="0 0 100 100">
+                <circle cx="50" cy="50" r="45" fill="none" stroke="color-mix(in srgb,var(--accent) 15%,transparent)"
+                  stroke-width="8" />
+                <circle cx="50" cy="50" r="45" fill="none" stroke="var(--accent)" stroke-width="8"
+                  stroke-linecap="round" :stroke-dasharray="283" :stroke-dashoffset="283 - (283 * timerProgress / 100)"
+                  class="transition-all duration-1000" />
+              </svg>
+              <div class="absolute inset-0 grid place-items-center">
+                <div class="text-2xl font-bold tabular-nums" dir="ltr" x-text="timerDisplay"></div>
+              </div>
+            </div>
+            <div class="flex gap-2 mb-3">
+              <button class="btn !py-1.5 !px-3 !text-xs" :class="timer.mode==='focus'?'b-a':'b-s'"
+                @click="resetTimer('focus')">تمرکز <span x-text="timer.focusMin"></span></button>
+              <button class="btn !py-1.5 !px-3 !text-xs" :class="timer.mode==='break'?'b-a':'b-s'"
+                @click="resetTimer('break')">استراحت <span x-text="timer.breakMin"></span></button>
+            </div>
+            <div class="flex items-center gap-2 mb-3 text-xs">
+              <label class="flex items-center gap-1">تمرکز<input type="number" min="1" max="180"
+                  class="field !py-1 !w-14 text-center" dir="ltr" x-model.number="timer.focusMin"></label>
+              <label class="flex items-center gap-1">استراحت<input type="number" min="1" max="60"
+                  class="field !py-1 !w-14 text-center" dir="ltr" x-model.number="timer.breakMin"></label>
+              <button type="button" class="btn b-s !py-1 !px-2 !text-xs" @click="applyCustomTimer()">اعمال</button>
+            </div>
+            <div class="flex gap-2">
+              <button class="btn b-a" x-show="!timer.running" @click="startTimer()">▶ شروع</button>
+              <button class="btn b-s" x-show="timer.running" @click="stopTimer()">⏸ توقف</button>
+              <button class="btn b-s" @click="resetTimer(timer.mode)">↻ ریست</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section x-show="tab==='schedule'" x-transition.opacity>
+      <div class="flex flex-wrap items-end justify-between gap-3 mb-5 rise">
+        <div>
+          <h1 class="grad-text text-3xl font-extrabold">برنامه هفتگی</h1>
+          <p class="text-xs muted mt-1"><span class="chip" x-text="semester"></span> · کارت‌ها را بین روزها بکش</p>
+        </div>
+        <div class="flex gap-2"><button class="btn b-s" @click="sortTime()">⇅ مرتب‌سازی زمانی</button><button
+            class="btn b-a" @click="openCourse()">＋ کلاس</button></div>
+      </div>
+      <div class="flex gap-3 overflow-x-auto overflow-y-hidden snap-x snap-mandatory pb-3 -mx-4 px-4">
+        <template x-for="(day,i) in days" :key="day">
+          <div class="glass rounded-3xl p-3 min-w-[78%] sm:min-w-[210px] flex-1 flex flex-col snap-center rise"
+            :style="{'--d':i+1}" :class="day===todayName&&'ring-2 ring-offset-0'"
+            :style="day===todayName&&{'--tw-ring-color':'var(--accent)'}">
+            <div class="flex items-center justify-between pb-2.5 mb-2 border-b bdr">
+              <h2 class="font-bold" x-text="day"></h2><button class="btn b-s !p-0 w-8 h-8"
+                @click="openCourse(day)">＋</button>
+            </div>
+            <div class="relative flex-1 min-h-[320px]">
+              <div class="absolute inset-0 grid place-items-center text-xs muted pointer-events-none"
+                x-show="!byDay(day).length">
+                <div class="text-center">
+                  <div class="text-2xl mb-1 opacity-40">📅</div>اینجا رها کن
+                </div>
+              </div>
+              <div class="drop h-full min-h-[320px] space-y-2.5" :data-day="day" x-init="sortableCourses($el)">
+                <template x-for="c in byDay(day)" :key="c.id">
+                  <article class="course glow rounded-2xl p-3.5 cursor-grab" :data-id="c.id" :style="{'--c':c.color}">
+                    <div class="flex justify-between gap-2">
+                      <h3 class="font-bold text-sm leading-6" x-text="c.name"></h3><span
+                        class="chip !bg-red-500 !text-white h-5 shrink-0" x-show="clash(c)">تداخل</span>
+                    </div>
+                    <div class="text-xs leading-6 muted mt-1">
+                      <div>◷ <span x-text="c.start+' تا '+c.end"></span></div>
+                      <div x-show="c.teacher" x-text="'استاد: '+c.teacher"></div>
+                      <div x-show="c.code" x-text="'کد: '+c.code"></div>
+                      <div x-show="c.notes" x-text="c.notes"></div>
+                    </div>
+                    <div class="flex gap-2 mt-2.5"><button class="btn b-s !py-1 !px-2.5 !text-xs"
+                        @click="editCourse(c)">ویرایش</button><button class="btn b-d !py-1 !px-2.5 !text-xs"
+                        @click="removeCourse(c.id)">حذف</button></div>
+                  </article>
+                </template>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </section>
+
+    <section x-show="tab==='calendar'" x-transition.opacity>
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-5 rise">
+        <div>
+          <h1 class="grad-text text-3xl font-extrabold">تقویم شمسی</h1>
+          <p class="text-xs muted mt-1"><span class="chip" x-text="semester"></span> · <span x-text="shamsi"></span></p>
+        </div>
+      </div>
+
+      <div class="cal-layout">
+
+        <div class="glass rounded-3xl p-4 sm:p-5 rise cal-panel">
+          <div class="cal-toolbar">
+            <div class="cal-nav">
+              <button type="button" class="btn b-s btn-nav" @click="calPrev()" aria-label="ماه قبل">‹</button>
+              <span class="cal-title" x-text="calTitle"></span>
+              <button type="button" class="btn b-s btn-nav" @click="calNext()" aria-label="ماه بعد">›</button>
+            </div>
+            <button type="button" class="btn b-s !py-1.5 !px-3 text-xs" @click="calGoToday()">امروز</button>
+          </div>
+
+          <div class="cal-grid cal-head">
+            <div>ش</div><div>ی</div><div>د</div><div>س</div><div>چ</div><div>پ</div><div>ج</div>
+          </div>
+          <div class="cal-grid">
+            <template x-for="(cell, i) in calDays" :key="i">
+              <button type="button" class="cal-cell"
+                :class="{
+                  'is-today': cell.isToday,
+                  'is-empty': cell.empty,
+                  'is-selected': !cell.empty && cell.iso === selectedDay,
+                  'has-tasks': cell.tasks && cell.tasks.length
+                }"
+                :disabled="cell.empty"
+                @click="selectDay(cell)">
+                <span class="cal-num" x-show="!cell.empty" x-text="fa(cell.d)"></span>
+                <span class="cal-dots" x-show="!cell.empty && cell.tasks && cell.tasks.length">
+                  <template x-for="t in cell.tasks.slice(0,4)" :key="t.id">
+                    <i :style="{ background: PRI[t.pri]?.c || '#999' }"></i>
+                  </template>
+                </span>
+              </button>
+            </template>
+          </div>
+
+          <div class="cal-legend">
+            <template x-for="p in PRI" :key="p.n">
+              <span><i :style="{ background: p.c }"></i> <span x-text="p.n"></span></span>
+            </template>
+          </div>
+        </div>
+
+        <div class="glass rounded-3xl p-4 sm:p-5 rise cal-side" style="--d:1">
+          <div class="cal-side-head">
+            <div>
+              <div class="cal-side-date" x-text="selectedDayLabel"></div>
+              <div class="cal-side-sub" x-text="selectedDayTasks.length ? (fa(selectedDayTasks.length) + ' تکلیف') : 'بدون تکلیف'"></div>
+            </div>
+            <button type="button" class="btn b-a !py-1.5 !px-3 text-xs" @click="openTaskForDay()">＋ تکلیف</button>
+          </div>
+
+          <div class="cal-task-list" x-show="selectedDayTasks.length">
+            <template x-for="t in selectedDayTasks" :key="t.id">
+              <div class="cal-task-item" @click="editTask(t)">
+                <div class="cal-task-pri" :style="{ background: PRI[t.pri]?.c || '#999' }"></div>
+                <div class="cal-task-body">
+                  <div class="cal-task-title" x-text="t.title"></div>
+                  <div class="cal-task-meta">
+                    <span x-text="STATUSES.find(s=>s[0]===t.status)?.[1] || t.status"></span>
+                    <span x-show="t.course">·</span>
+                    <span x-show="t.course" x-text="courses.find(c=>c.id==t.course)?.name || ''"></span>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <div class="cal-empty-day" x-show="!selectedDayTasks.length">
+            <div class="text-2xl mb-2 opacity-40">📅</div>
+            <div>تکلیفی برای این روز ثبت نشده</div>
+            <button type="button" class="btn b-s mt-3 !py-1.5 !px-3 text-xs" @click="openTaskForDay()">افزودن تکلیف</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section x-show="tab==='tasks'" x-transition.opacity>
+      <div class="flex flex-wrap items-end justify-between gap-3 mb-4 rise">
+        <div>
+          <h1 class="grad-text text-3xl font-extrabold">تکالیف و امتحان‌ها</h1>
+          <p class="text-xs muted mt-1"><span class="chip" x-text="semester"></span></p>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="w-12 h-12 rounded-full grid place-items-center ring-prog" :style="{'--p':progress}">
+            <div class="w-9 h-9 rounded-full grid place-items-center text-[11px] font-bold"
+              style="background:var(--paper)" x-text="fa(progress)+'٪'"></div>
+          </div>
+          <button class="btn b-a" @click="openTask()">＋ تکلیف</button>
+        </div>
+      </div>
+
+      <div class="glass rounded-2xl p-3 mb-4 flex flex-wrap gap-2 items-center rise" style="--d:1">
+        <input class="field !py-2 flex-1 min-w-[160px]" placeholder="جستجو در عنوان، توضیح یا درس…" x-model="search">
+        <select class="field !py-2 !w-auto" x-model="filterStatus">
+          <option value="all">همه وضعیت‌ها</option>
+          <template x-for="s in STATUSES">
+            <option :value="s[0]" x-text="s[1]"></option>
+          </template>
+        </select>
+        <select class="field !py-2 !w-auto" x-model="filterPri">
+          <option value="all">همه اولویت‌ها</option>
+          <template x-for="(p,i) in PRI">
+            <option :value="i" x-text="p.n"></option>
+          </template>
+        </select>
+        <select class="field !py-2 !w-auto" x-model="filterTag">
+          <option value="all">همه برچسب‌ها</option>
+          <template x-for="tg in allTags">
+            <option :value="tg.id" x-text="tg.n"></option>
+          </template>
+        </select>
+        <button class="btn b-s !py-2 !text-xs"
+          x-show="search||filterStatus!=='all'||filterPri!=='all'||filterTag!=='all'" @click="clearFilters()">پاک
+          کردن</button>
+      </div>
+
+      <div
+        class="flex gap-3 overflow-x-auto overflow-y-hidden snap-x snap-mandatory md:grid md:grid-cols-3 pb-3 -mx-4 px-4 md:mx-0 md:px-0">
+        <template x-for="(s,i) in STATUSES" :key="s[0]">
+          <div class="glass rounded-3xl p-3 min-w-[84%] md:min-w-0 snap-center rise" :style="{'--d':i+1}">
+            <div class="flex items-center justify-between px-1 pb-2.5">
+              <h2 class="font-bold text-sm" x-text="s[1]"></h2><span class="chip"
+                x-text="fa(tasksOf(s[0]).length)"></span>
+            </div>
+            <div class="relative min-h-[300px]">
+              <div class="absolute inset-0 grid place-items-center text-xs muted pointer-events-none"
+                x-show="!tasksOf(s[0]).length">
+                <div class="text-center">
+                  <div class="text-2xl mb-1 opacity-40">📋</div>اینجا رها کن
+                </div>
+              </div>
+              <div class="drop min-h-[300px] space-y-2.5" :data-status="s[0]" x-init="sortableTasks($el)">
+                <template x-for="t in tasksOf(s[0])" :key="t.id">
+                  <article class="task glow rounded-2xl p-3.5 cursor-grab" :data-id="t.id" @click="editTask(t)">
+                    <div class="flex items-start gap-2"><span class="mt-2 w-2 h-2 rounded-full shrink-0"
+                        :style="{background:PRI[t.pri].c}"></span>
+                      <h3 class="font-bold text-sm leading-6 flex-1"
+                        :class="t.status==='done'&&'line-through opacity-50'" x-text="t.title"></h3>
+                    </div>
+                    <p class="text-xs muted mt-1.5 leading-5 line-clamp-2" x-show="t.desc" x-text="t.desc"></p>
+                    <div class="flex flex-wrap gap-1.5 mt-3">
+                      <span class="chip" :class="overdue(t)&&'!bg-red-500/15 !text-red-500'" x-show="t.due">◷ <span
+                          x-text="shamsiOf(t.due)"></span> · <span x-text="left(t)"></span></span>
+                      <span class="chip" x-show="courseOf(t)"><i class="w-2 h-2 rounded-full inline-block"
+                          :style="{background:courseOf(t)?.color}"></i><span
+                          x-text="courseOf(t)?.name.slice(0,18)"></span></span>
+                      <template x-for="tg in (t.tags||[])" :key="tg"><span class="chip"
+                          :style="{background: tagOf(tg)?.c + '22', color: tagOf(tg)?.c}"
+                          x-text="tagOf(tg)?.n"></span></template>
+                      <span class="chip" x-show="t.files.length">📎 <span x-text="fa(t.files.length)"></span></span>
+                    </div>
+                  </article>
+                </template>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </section>
+
+    <section x-show="tab==='settings'" x-transition.opacity>
+      <div class="mb-6 rise">
+        <h1 class="grad-text text-3xl font-extrabold">تنظیمات</h1>
+        <p class="text-xs muted mt-1">ترم فعال: <span class="chip" x-text="semester"></span></p>
+      </div>
+
+      <div class="grid lg:grid-cols-2 gap-4">
+        <div class="glass rounded-3xl p-5 rise" style="--d:1">
+          <h2 class="font-bold mb-3">عنوان برنامه</h2>
+          <input class="field" x-model="title">
+        </div>
+
+        <div class="glass rounded-3xl p-5 rise" style="--d:2">
+          <h2 class="font-bold mb-3">مدیریت ترم‌ها</h2>
+          <div class="space-y-2 mb-3">
+            <template x-for="s in semesters" :key="s">
+              <div class="flex items-center gap-2">
+                <button class="btn flex-1 !py-1.5 !px-3 !text-xs text-right" :class="semester===s?'b-a':'b-s'"
+                  @click="switchSemester(s)">
+                  <span x-text="s"></span>
+                  <span class="opacity-70" x-show="semester===s"> · فعال</span>
+                </button>
+                <button class="btn b-s !py-1 !px-2 !text-xs" @click="renameSemester(s)" title="تغییر نام">✎</button>
+                <button class="btn b-d !py-1 !px-2 !text-xs" x-show="semesters.length>1" @click="removeSemester(s)"
+                  title="حذف">✕</button>
+              </div>
+            </template>
+          </div>
+          <button class="btn b-s !py-1.5 !px-3 !text-xs w-full" @click="addSemester()">＋ ترم جدید</button>
+        </div>
+
+        <div class="glass rounded-3xl p-5 rise" style="--d:3">
+          <h2 class="font-bold mb-3">تم رنگی</h2>
+          <div class="flex flex-wrap gap-2 mb-4">
+            <template x-for="m in [['auto','خودکار'],['light','روشن'],['dark','تاریک']]" :key="m[0]">
+              <button class="btn !py-1.5 !px-3" :class="theme===m[0]?'b-a':'b-s'" @click="theme=m[0]"
+                x-text="m[1]"></button>
+            </template>
+          </div>
+          <div class="grid grid-cols-5 gap-2">
+            <template x-for="p in presets" :key="p[0]">
+              <button class="rounded-xl h-12 border-2 transition"
+                :class="accent===p[1]?'border-[var(--accent)] scale-105':'bdr'" :style="{background:p[1]}"
+                @click="accent=p[1];bg=p[2]" :title="p[0]"></button>
+            </template>
+          </div>
+          <div class="mt-3" x-data="colorPicker('accent')">
+            <div class="relative"><button type="button" class="h-10 w-full rounded-xl border-2 bdr"
+                :style="{background:val}" @click="open=!open"></button>
+              <div x-show="open" x-transition class="absolute z-50 top-12 left-0 p-3 rounded-2xl glass shadow-2xl w-52"
+                style="background:var(--paper)">
+                <div x-ref="w"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass rounded-3xl p-5 rise" style="--d:4">
+          <h2 class="font-bold mb-3">روزهای هفته</h2>
+          <input class="field mb-2" :value="days.join('، ')" @change="renameDays($event.target.value)"
+            placeholder="شنبه، یکشنبه، ...">
+          <p class="text-xs muted mb-2">با ویرگول جدا کنید</p>
+          <div class="flex flex-wrap gap-1" x-show="missingDays.length">
+            <template x-for="d in missingDays" :key="d"><button class="btn b-s !py-1 !px-2 !text-xs" @click="addDay(d)"
+                x-text="'+ '+d"></button></template>
+          </div>
+        </div>
+
+        <div class="glass rounded-3xl p-5 rise" style="--d:5">
+          <h2 class="font-bold mb-3">برچسب‌های سفارشی</h2>
+          <div class="flex flex-wrap gap-1.5 mb-2" x-show="customTags.length">
+            <template x-for="n in customTags" :key="n">
+              <span class="chip gap-1">
+                <span x-text="n"></span>
+                <button type="button" class="text-red-500" @click="removeCustomTag(n)">✕</button>
+              </span>
+            </template>
+          </div>
+          <p class="text-xs muted mb-2" x-show="!customTags.length">هنوز برچسب سفارشی ندارید</p>
+          <div class="flex gap-2">
+            <input class="field !py-1.5 flex-1" placeholder="نام برچسب…" x-model="newTagName"
+              @keydown.enter.prevent="addCustomTag()">
+            <button class="btn b-s !py-1.5" @click="addCustomTag()">افزودن</button>
+          </div>
+        </div>
+
+        <div class="glass rounded-3xl p-5 rise" style="--d:6">
+          <h2 class="font-bold mb-3">اعلان‌ها و نصب</h2>
+          <div class="flex flex-col gap-2">
+            <button class="btn b-s w-full justify-between" @click="toggleNotif()">
+              <span>یادآوری موعد تکالیف</span>
+              <span class="chip" x-text="notifEnabled?'فعال':'غیرفعال'"></span>
+            </button>
+            <button class="btn b-s w-full" @click="installPWA()">نصب به عنوان اپلیکیشن</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass rounded-3xl p-5 rise mt-4" style="--d:6">
+        <h2 class="font-bold mb-2">همگام‌سازی</h2>
+        <p class="text-sm opacity-70 mb-3 leading-relaxed">داده‌ها بین همه‌ی دستگاه‌ها و همه‌ی کاربران مشترک است؛ هر تغییر برای همه اعمال می‌شود. <span x-text="syncLabel"></span></p>
+        <div class="flex flex-wrap gap-2">
+          <button class="btn b-s" @click="pullRemote()">همگام‌سازی الان</button>
+        </div>
+      </div>
+      <div class="glass rounded-3xl p-5 rise mt-4" style="--d:7">
+        <h2 class="font-bold mb-3">داده و پشتیبان</h2>
+        <p class="text-sm opacity-70 mb-3 leading-relaxed">
+          تغییرات شما خودکار در همین دستگاه ذخیره می‌شود و با رفرش پاک نمی‌شود.
+          <br><br>
+          <strong>برای اشتراک‌گذاری با همه:</strong>
+          ۱) تغییرات را انجام دهید → ۲) «دانلود data.json» → ۳) فایل را روی هاست (کنار index.html) آپلود کنید.
+          دیگران با زدن «بارگذاری از سرور» داده جدید را می‌گیرند.
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <button class="btn b-s" @click="exportCSV()">خروجی CSV</button>
+          <button class="btn b-p" @click="exportJSON()">دانلود data.json</button>
+          <label class="btn b-s cursor-pointer">بازیابی از فایل<input type="file" accept=".json" class="hidden"
+              @change="importJSON($event)"></label>
+          <button class="btn b-s" @click="loadFromServer()">بارگذاری از سرور</button>
+          <button class="btn b-d" @click="reset()">بازنشانی</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <nav class="dock glass" :style="{'--i':navs.findIndex(n=>n.id===tab)}">
+    <div class="dock-ind"></div>
+    <template x-for="n in navs" :key="n.id">
+      <button class="dock-btn" :class="tab===n.id && 'on'" @click="go(n.id)">
+        <span x-html="n.i"></span>
+        <span x-text="n.t"></span>
+      </button>
+    </template>
+  </nav>
+
+  <button x-show="tab==='schedule'||tab==='tasks'||tab==='calendar'"
+    class="fixed z-20 bottom-24 left-5 w-14 h-14 rounded-full shadow-xl grid place-items-center text-white text-2xl"
+    style="background:var(--grad)" @click="fab()" aria-label="افزودن">＋</button>
+
+  <div x-show="confirm" class="fixed inset-0 z-50 grid place-items-center p-4" x-transition.opacity>
+    <div class="fixed inset-0 bg-black/50 backdrop-blur-sm" @click="confirm=null"></div>
+    <div class="relative glass rounded-3xl p-6 w-full max-w-sm shadow-2xl" style="background:var(--paper)" x-transition>
+      <p class="text-center font-semibold mb-5" x-text="confirm?.msg"></p>
+      <div class="flex gap-2">
+        <button class="btn b-d flex-1" @click="doConfirm()">بله، حذف شود</button>
+        <button class="btn b-s flex-1" @click="confirm=null">انصراف</button>
+      </div>
+    </div>
+  </div>
+
+  <div x-show="modal==='course'" class="fixed inset-0 z-40 overflow-y-auto">
+    <div class="fixed inset-0 bg-black/45 backdrop-blur-sm" x-show="modal==='course'" x-transition.opacity
+      @click="modal=null"></div>
+    <div class="min-h-full grid place-items-center p-4">
+      <form class="relative glass rounded-[28px] w-full max-w-lg p-6 shadow-2xl" style="background:var(--paper)"
+        x-show="modal==='course'" x-transition @submit.prevent="saveCourse()">
+        <h2 class="text-xl font-extrabold mb-5" x-text="editing?'ویرایش کلاس':'افزودن کلاس'"></h2>
+        <div class="grid sm:grid-cols-2 gap-3 text-xs muted">
+          <label class="sm:col-span-2">نام درس<input class="field mt-1" x-model="form.name" required></label>
+          <label>روز<select class="field mt-1" x-model="form.day"><template x-for="d in days" :key="d">
+                <option :value="d" x-text="d"></option>
+              </template></select></label>
+          <label>استاد<input class="field mt-1" x-model="form.teacher"></label>
+          <div x-data="timeField('form.start')">ساعت شروع<input x-ref="i" data-jdp data-jdp-only-time
+              class="field mt-1 text-center" dir="ltr"></div>
+          <div x-data="timeField('form.end')">ساعت پایان<input x-ref="i" data-jdp data-jdp-only-time
+              class="field mt-1 text-center" dir="ltr"></div>
+          <label>کد کلاس<input class="field mt-1" x-model="form.code"></label>
+          <div>رنگ کلاس
+            <div x-data="colorPicker('form.color')" class="relative mt-1" @click.outside="open=false"><button
+                type="button" class="h-[42px] w-full rounded-xl border-2 bdr" :style="{background:val}"
+                @click="open=!open"></button>
+              <div x-show="open" x-transition
+                class="absolute z-50 bottom-12 left-0 p-3 rounded-2xl glass shadow-2xl w-52"
+                style="background:var(--paper)">
+                <div x-ref="w"></div><input class="field mt-2 !py-1 text-center" dir="ltr" :value="val"
+                  @input="typed($event.target.value)">
+              </div>
+            </div>
+          </div>
+          <label class="sm:col-span-2">توضیحات<textarea class="field mt-1" rows="2"
+              x-model="form.notes"></textarea></label>
+        </div>
+        <div class="flex gap-2 mt-5"><button class="btn b-a">ذخیره</button><button type="button" class="btn b-s"
+            @click="modal=null">انصراف</button></div>
+      </form>
+    </div>
+  </div>
+
+  <div x-show="modal==='task'" class="fixed inset-0 z-40 overflow-y-auto">
+    <div class="fixed inset-0 bg-black/45 backdrop-blur-sm" x-show="modal==='task'" x-transition.opacity
+      @click="modal=null"></div>
+    <div class="min-h-full grid place-items-center p-4">
+      <form class="relative glass rounded-[28px] w-full max-w-xl p-6 shadow-2xl" style="background:var(--paper)"
+        x-show="modal==='task'" x-transition @submit.prevent="saveTask()">
+        <h2 class="text-xl font-extrabold mb-5" x-text="tEditing?'ویرایش تکلیف':'تکلیف جدید'"></h2>
+        <div class="grid sm:grid-cols-2 gap-3 text-xs muted">
+          <label class="sm:col-span-2">عنوان<input class="field mt-1" x-model="tf.title" required></label>
+          <label class="sm:col-span-2">توضیحات<textarea class="field mt-1" rows="3" x-model="tf.desc"
+              placeholder="جزئیات، منابع، نکته‌ها…"></textarea></label>
+          <div x-data="dateField('tf.due')">موعد تحویل (تقویم شمسی)<input x-ref="i" data-jdp data-jdp-only-date
+              placeholder="انتخاب تاریخ" class="field mt-1 text-center" dir="ltr"></div>
+          <label>درس مرتبط<select class="field mt-1" x-model="tf.course">
+              <option value="">— بدون درس —</option><template x-for="c in courses" :key="c.id">
+                <option :value="c.id" x-text="c.name"></option>
+              </template>
+            </select></label>
+          <div>اولویت<div class="flex gap-1 mt-1 p-1 rounded-2xl b-s"><template x-for="(p,i) in PRI"><button
+                  type="button" class="btn flex-1 !py-1.5 !px-1" :class="tf.pri===i?'b-a':''" @click="tf.pri=i"
+                  x-text="p.n"></button></template></div>
+          </div>
+          <label>وضعیت<select class="field mt-1" x-model="tf.status"><template x-for="s in STATUSES">
+                <option :value="s[0]" x-text="s[1]"></option>
+              </template></select></label>
+
+          <div class="sm:col-span-2">
+            <div class="font-bold text-sm mb-2" style="color:var(--ink)">برچسب‌ها</div>
+            <div class="flex flex-wrap gap-1.5 mb-2">
+              <template x-for="tg in allTags" :key="tg.id">
+                <button type="button" class="chip transition"
+                  :style="(tf.tags||[]).includes(tg.id) ? {background:tg.c,color:'#fff'} : {background:tg.c+'22',color:tg.c}"
+                  @click="toggleTag(tg.id)" x-text="tg.n"></button>
+              </template>
+            </div>
+            <div class="flex gap-2">
+              <input class="field !py-1.5 flex-1" placeholder="برچسب سفارشی جدید…" x-model="newTagName"
+                @keydown.enter.prevent="addCustomTag()">
+              <button type="button" class="btn b-s !py-1.5 !px-3" @click="addCustomTag()">افزودن</button>
+            </div>
+          </div>
+
+          <div class="sm:col-span-2 mt-1 pt-3 border-t bdr">
+            <div class="font-bold text-sm mb-2" style="color:var(--ink)">📎 اسناد و پیوست‌ها</div>
+            <div class="space-y-1.5 mb-2">
+              <template x-for="f in tf.files" :key="f.id">
+                <div class="flex items-center gap-2 rounded-xl px-3 py-2 b-s text-xs" style="color:var(--ink)">
+                  <span x-text="f.kind==='link'?'🔗':'📄'"></span>
+                  <a class="flex-1 truncate hover:underline" :href="f.url" :download="f.kind==='file'?f.name:null"
+                    target="_blank" rel="noopener" x-text="f.name"></a>
+                  <span class="muted" x-show="f.size" x-text="size(f.size)"></span>
+                  <button type="button" class="text-red-500 px-1"
+                    @click="tf.files=tf.files.filter(x=>x.id!==f.id)">✕</button>
+                </div>
+              </template>
+            </div>
+            <div class="grid grid-cols-5 gap-2">
+              <input class="field col-span-2 !py-2" x-model="lk.name" placeholder="عنوان لینک">
+              <input class="field col-span-2 !py-2" dir="ltr" x-model="lk.url" placeholder="https://…"
+                @keydown.enter.prevent="addLink()">
+              <button type="button" class="btn b-s !px-0" @click="addLink()">افزودن</button>
+            </div>
+            <label class="btn b-s mt-2 inline-flex cursor-pointer">⬆ آپلود فایل (تا ۶۰۰ کیلوبایت)<input type="file"
+                multiple class="hidden" @change="addFiles($event)"></label>
+          </div>
+        </div>
+        <div class="flex gap-2 mt-5"><button class="btn b-a">ذخیره</button><button type="button" class="btn b-s"
+            @click="modal=null">انصراف</button><button type="button" class="btn b-d mr-auto" x-show="tEditing"
+            @click="removeTask()">حذف</button></div>
+      </form>
+    </div>
+  </div>
+
+  <div x-show="toast" x-transition:enter="transition duration-300"
+    x-transition:enter-start="opacity-0 translate-y-6 scale-90" x-transition:leave="transition duration-200"
+    x-transition:leave-end="opacity-0 translate-y-3"
+    class="fixed top-5 left-1/2 -translate-x-1/2 z-50 rounded-2xl px-5 py-3 text-sm font-semibold text-white shadow-2xl"
+    :style="toastType==='error' ? 'background:#c0564b' : toastType==='success' ? 'background:linear-gradient(135deg,#3f8a6a,#2f7fd1)' : 'background:var(--grad)'"
+    x-text="toast"></div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));
+    }
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,33 @@
+[build]
+  # این پروژه از قبل بیلد شده؛ نیازی به npm run build نیست
+  command = "exit 0"
+  publish = "."
+
+[build.environment]
+  NODE_VERSION = "20"
+
+# جلوگیری از کش شدن data.json و فایل‌های حیاتی
+[[headers]]
+  for = "/data.json"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+    Pragma = "no-cache"
+    Expires = "0"
+
+[[headers]]
+  for = "/js/*"
+  [headers.values]
+    Cache-Control = "no-cache, must-revalidate"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache, must-revalidate"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+
+[functions]
+  directory = "netlify/functions"

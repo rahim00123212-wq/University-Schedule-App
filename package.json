@@ -1,0 +1,16 @@
+{
+  "name": "barname-haftegi",
+  "version": "2.0.0",
+  "private": true,
+  "description": "برنامه هفتگی دانشگاه — Tailwind + Alpine.js",
+  "scripts": {
+    "build": "echo 'Static site — prebuilt CSS already present'",
+    "watch": "tailwindcss -i src/input.css -o css/tailwind.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  }
+}
