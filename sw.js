@@ -1,5 +1,5 @@
 
-const CACHE = 'barname-v4';
+const CACHE = 'barname-v5';
 const ASSETS = [
   './',
   './index.html',

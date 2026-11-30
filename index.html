@@ -468,11 +468,25 @@
       </div>
 
       <div class="glass rounded-3xl p-5 rise mt-4" style="--d:6">
-        <h2 class="font-bold mb-2">همگام‌سازی</h2>
-        <p class="text-sm opacity-70 mb-3 leading-relaxed">داده‌ها بین همه‌ی دستگاه‌ها و همه‌ی کاربران مشترک است؛ هر تغییر برای همه اعمال می‌شود. <span x-text="syncLabel"></span></p>
-        <div class="flex flex-wrap gap-2">
-          <button class="btn b-s" @click="pullRemote()">همگام‌سازی الان</button>
-        </div>
+        <h2 class="font-bold mb-2">ذخیره‌ی خودکار در data.json</h2>
+        <template x-if="!ghToken">
+          <div>
+            <p class="text-sm opacity-70 mb-3 leading-relaxed">توکن GitHub را وارد کنید تا هر تغییر در data.json مخزن ثبت شود. توکن فقط در همین مرورگر ذخیره می‌شود.</p>
+            <div class="flex flex-wrap gap-2">
+              <input class="field" style="flex:1;min-width:180px" dir="ltr" type="password" autocomplete="off" placeholder="github_pat_..." x-model="ghInput" @keydown.enter="saveGhToken()">
+              <button class="btn b-a" @click="saveGhToken()">ذخیره توکن</button>
+            </div>
+          </div>
+        </template>
+        <template x-if="ghToken">
+          <div>
+            <p class="text-sm opacity-70 mb-3 leading-relaxed">ذخیره‌ی خودکار فعال است. <span x-text="syncLabel"></span></p>
+            <div class="flex flex-wrap gap-2">
+              <button class="btn b-s" @click="loadData(true)">بارگذاری از data.json</button>
+              <button class="btn b-d" @click="clearGhToken()">حذف توکن</button>
+            </div>
+          </div>
+        </template>
       </div>
       <div class="glass rounded-3xl p-5 rise mt-4" style="--d:7">
         <h2 class="font-bold mb-3">داده و پشتیبان</h2>

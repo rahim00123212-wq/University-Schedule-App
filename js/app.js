@@ -1,10 +1,20 @@
 let CHART = null;
 let SYNC_TIMER = null;
 let SYNC_LISTENERS = false;
-const SYNC_RE = /^[A-Za-z0-9_-]{8,64}$/;
-const DIRTY = 'barname-dirty';
-const SYNC_KEY = 'barname-sync';
 const SHAMSI_FMT = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'long' });
+
+const DIRTY = 'barname-dirty';
+const GH_TOKEN_KEY = 'barname-gh-token';
+const GH = (() => {
+  const host = location.hostname;
+  const parts = location.pathname.split('/').filter(Boolean);
+  return {
+    owner: host.endsWith('.github.io') ? host.split('.')[0] : '',
+    repo: parts[0] || '',
+    branch: 'main',
+    path: 'data.json'
+  };
+})();
 
 const coreModule = () => ({
   tab: 'dashboard',
@@ -40,35 +50,28 @@ const coreModule = () => ({
   notifEnabled: false,
   aboutOpen: false,
   newTagName: '',
-  syncCode: '',
-  syncInput: '',
+  syncCode: 'data.json',
   syncStatus: 'off',
-  _lastSynced: '',
+  _lastText: '',
+  _lastSnap: '',
+  _expect: '',
+  _expectUntil: 0,
   _pushT: null,
+  ghToken: localStorage.getItem(GH_TOKEN_KEY) || '',
+  ghInput: '',
+  ghStatus: '',
   _reminded: null,
 
   async init() {
-    let hasLocal = false;
     try {
       const s = JSON.parse(localStorage.getItem(DATA.KEY) || 'null');
-      if (s && (s.courses || s.tasks || s.title)) {
-        this.applyState(s);
-        hasLocal = true;
-      }
+      if (s && (s.courses || s.tasks || s.title)) this.applyState(s);
     } catch (e) {}
-
-    if (!hasLocal) {
-      try {
-        const res = await fetch('./data.json?t=' + Date.now(), { cache: 'no-store' });
-        if (res.ok) this.applyState(await res.json());
-      } catch (e) {}
-    }
 
     this.applyTheme();
     this.route();
     this.initCalendar();
     this.loadNotifPref();
-    this.syncCode = 'shared';
 
     addEventListener('hashchange', () => this.route());
     setInterval(() => { this.now = new Date(); this.checkReminders(); }, 30000);
@@ -140,10 +143,10 @@ const coreModule = () => ({
   },
 
   markDirty() {
-    if (!this.syncCode) return;
+    if (!this.ghToken) return;
     localStorage.setItem(DIRTY, '1');
     clearTimeout(this._pushT);
-    this._pushT = setTimeout(() => this.pushRemote(), 700);
+    this._pushT = setTimeout(() => this.commitData(), 3000);
   },
 
   snapshot() {
@@ -155,100 +158,104 @@ const coreModule = () => ({
     };
   },
 
-  syncUrl() {
-    return '/api/sync';
-  },
-
   startSync() {
-    if (!this.syncCode) return;
-    this.pullRemote();
-    if (!SYNC_TIMER) {
-      SYNC_TIMER = setInterval(() => {
-        if (localStorage.getItem(DIRTY)) this.pushRemote();
-        else this.pullRemote();
-      }, 25000);
-    }
-    if (!SYNC_LISTENERS) {
-      SYNC_LISTENERS = true;
-      addEventListener('focus', () => this.pullRemote());
-      addEventListener('online', () => { this.pushRemote(); this.pullRemote(); });
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) this.pullRemote(); });
+    if (localStorage.getItem(DIRTY) && this.ghToken) this.commitData();
+    else this.loadData(true);
+    if (SYNC_TIMER) return;
+    SYNC_TIMER = setInterval(() => this.loadData(false), 20000);
+    addEventListener('focus', () => this.loadData(false));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.loadData(false); });
+  },
+
+  async loadData(force) {
+    if (!force && localStorage.getItem(DIRTY)) return;
+    try {
+      const res = await fetch('./data.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      const text = await res.text();
+      if (this._expect) {
+        if (text === this._expect) this._expect = '';
+        else if (Date.now() < this._expectUntil) return;
+      }
+      if (!force && text === this._lastText) return;
+      const data = JSON.parse(text);
+      this._lastText = text;
+      this.applyState(data);
+      this._lastSnap = JSON.stringify(this.snapshot());
+      this.applyTheme();
+      this.drawChart();
+      this.syncStatus = 'ok';
+      if (!force) this.notify('داده‌ها از data.json به‌روز شد', 'info');
+    } catch (e) {
+      this.syncStatus = 'error';
     }
   },
 
-  async connectSync() {
-    const c = (this.syncInput || '').trim();
-    if (!SYNC_RE.test(c)) return this.notify('کد باید ۸ تا ۶۴ حرف یا عدد انگلیسی باشد', 'error');
-    this.syncCode = c;
-    localStorage.setItem(SYNC_KEY, c);
-    this.syncInput = '';
-    this._lastSynced = '';
-    this.syncStatus = 'syncing';
-    if (localStorage.getItem(DIRTY)) await this.pushRemote();
-    else await this.pullRemote();
-    this.startSync();
-    this.notify('همگام‌سازی فعال شد', 'success');
+  async ghPut(content) {
+    const base = `https://api.github.com/repos/${GH.owner}/${GH.repo}/contents/${GH.path}`;
+    const headers = { Authorization: 'Bearer ' + this.ghToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+    const bytes = new TextEncoder().encode(content);
+    let bin = '';
+    bytes.forEach(b => { bin += String.fromCharCode(b); });
+    const b64 = btoa(bin);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const g = await fetch(base + '?ref=' + GH.branch, { headers, cache: 'no-store' });
+      if (!g.ok) throw new Error('خطا ' + g.status);
+      const { sha } = await g.json();
+      const p = await fetch(base, {
+        method: 'PUT',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'update schedule', content: b64, sha, branch: GH.branch })
+      });
+      if (p.ok) return;
+      if (p.status !== 409 && p.status !== 422) throw new Error('خطا ' + p.status);
+    }
+    throw new Error('تداخل در ذخیره');
   },
 
-  disconnectSync() {
-    this.ask('اتصال همگام‌سازی قطع شود؟ داده‌های روی سرور حذف نمی‌شوند.', () => {
-      this.syncCode = '';
-      localStorage.removeItem(SYNC_KEY);
+  async commitData() {
+    if (!this.ghToken || !GH.owner || !GH.repo) return;
+    const snap = this.snapshot();
+    const cur = JSON.stringify(snap);
+    if (cur === this._lastSnap) { localStorage.removeItem(DIRTY); return; }
+    this.ghStatus = 'saving';
+    const body = JSON.stringify({ version: DATA.VERSION, exportedAt: new Date().toISOString(), ...snap }, null, 2) + '\n';
+    try {
+      await this.ghPut(body);
+      this._lastSnap = cur;
+      this._expect = body;
+      this._expectUntil = Date.now() + 120000;
+      if (JSON.stringify(this.snapshot()) === cur) localStorage.removeItem(DIRTY);
+      this.ghStatus = 'saved';
+    } catch (e) {
+      this.ghStatus = 'error:' + e.message;
+      clearTimeout(this._pushT);
+      this._pushT = setTimeout(() => this.commitData(), 30000);
+    }
+  },
+
+  saveGhToken() {
+    const t = (this.ghInput || '').trim();
+    if (!t) return this.notify('توکن را وارد کنید', 'error');
+    localStorage.setItem(GH_TOKEN_KEY, t);
+    this.ghToken = t;
+    this.ghInput = '';
+    this.notify('ذخیره‌ی خودکار فعال شد', 'success');
+  },
+  clearGhToken() {
+    this.ask('توکن حذف شود؟ دیگر تغییرات در data.json ثبت نمی‌شود.', () => {
+      localStorage.removeItem(GH_TOKEN_KEY);
       localStorage.removeItem(DIRTY);
-      this._lastSynced = '';
-      this.syncStatus = 'off';
-      this.notify('اتصال قطع شد', 'info');
+      this.ghToken = '';
+      this.notify('توکن حذف شد', 'info');
     });
   },
 
-  async pushRemote() {
-    if (!this.syncCode) { localStorage.removeItem(DIRTY); return; }
-    const data = this.snapshot();
-    const cur = JSON.stringify(data);
-    if (cur === this._lastSynced) { localStorage.removeItem(DIRTY); return; }
-    this.syncStatus = 'syncing';
-    try {
-      const res = await fetch(this.syncUrl(), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data })
-      });
-      if (!res.ok) throw new Error(String(res.status));
-      this._lastSynced = cur;
-      if (JSON.stringify(this.snapshot()) === cur) localStorage.removeItem(DIRTY);
-      this.syncStatus = 'ok';
-    } catch (e) {
-      this.syncStatus = 'error';
-    }
-  },
-
-  async pullRemote() {
-    if (!this.syncCode || localStorage.getItem(DIRTY)) return;
-    try {
-      const res = await fetch(this.syncUrl(), { cache: 'no-store' });
-      if (!res.ok) throw new Error(String(res.status));
-      const { data } = await res.json();
-      if (!data) return this.pushRemote();
-      const remote = JSON.stringify(data);
-      this.syncStatus = 'ok';
-      if (remote === JSON.stringify(this.snapshot())) { this._lastSynced = remote; return; }
-      this.applyRemote(data);
-      this.notify('تغییرات از دستگاه دیگر اعمال شد', 'info');
-    } catch (e) {
-      this.syncStatus = 'error';
-    }
-  },
-
-  applyRemote(data) {
-    this.applyState(data);
-    this._lastSynced = JSON.stringify(this.snapshot());
-    localStorage.setItem(DATA.KEY, JSON.stringify(this.snapshot()));
-    this.applyTheme();
-    this.drawChart();
-  },
-
   get syncLabel() {
-    return { syncing: 'در حال همگام‌سازی…', ok: 'همگام‌سازی شد', error: 'بدون اتصال؛ بعداً دوباره تلاش می‌شود', off: '' }[this.syncStatus] || '';
+    if (this.ghStatus === 'saving') return 'در حال ذخیره در data.json…';
+    if (this.ghStatus === 'saved') return 'آخرین تغییر در data.json ذخیره شد';
+    if (this.ghStatus.startsWith('error')) return 'ذخیره نشد: ' + this.ghStatus.slice(6) + ' (دوباره تلاش می‌شود)';
+    return { ok: 'داده از data.json بارگذاری شد', error: 'فایل data.json خوانده نشد' }[this.syncStatus] || '';
   },
 
   route() {
