@@ -1,6 +1,6 @@
 {
   "version": "3.0.0",
-  "exportedAt": "2026-11-30T16:29:50.970Z",
+  "exportedAt": "2026-11-30T16:29:58.139Z",
   "title": "برنامه هفتگی دانشگاه",
   "days": [
     "شنبه",
@@ -89,8 +89,8 @@
     }
   ],
   "tasks": [],
-  "accent": "#a77b55",
-  "bg": "#f5f0e7",
+  "accent": "#c2415d",
+  "bg": "#fbeff1",
   "theme": "auto",
   "semester": "ترم جاری",
   "semesters": [
